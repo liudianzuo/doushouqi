@@ -1,0 +1,127 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>双人斗兽棋</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,"PingFang SC",sans-serif;background:#1d2b1f;color:#f5efe0;
+ display:flex;flex-direction:column;align-items:center;min-height:100dvh;padding:12px}
+h1{font-size:22px;margin:6px 0;letter-spacing:4px}
+#status{font-size:15px;margin:6px 0;min-height:22px;text-align:center}
+#board{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;width:min(94vw,420px);
+ background:#8a6b45;padding:6px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.cell{aspect-ratio:1;border-radius:8px;background:#e8d5ae;position:relative;
+ display:flex;align-items:center;justify-content:center;font-size:11px;color:#8a6b45}
+.cell.river{background:#7fb3d5;color:#2e6b8a}
+.cell.trap{background:#d9b48a}
+.cell.den{background:#c9a86a;color:#7a5a28;font-weight:700}
+.cell.hint::after{content:"";position:absolute;width:34%;height:34%;border-radius:50%;
+ background:rgba(46,160,67,.55)}
+.cell.last{outline:3px solid #f0c040;outline-offset:-3px}
+.piece{width:88%;height:88%;border-radius:50%;display:flex;flex-direction:column;
+ align-items:center;justify-content:center;font-weight:700;cursor:pointer;
+ box-shadow:0 2px 5px rgba(0,0,0,.35);transition:transform .15s;user-select:none}
+.piece .e{font-size:clamp(18px,6vw,28px);line-height:1}
+.piece .n{font-size:11px;line-height:1.1}
+.piece.down{background:radial-gradient(circle at 35% 30%,#6b7c5e,#3d4a35);color:#e8d5ae;font-size:18px}
+.piece.blue{background:radial-gradient(circle at 35% 30%,#7db3e8,#2b5ea7);color:#fff}
+.piece.red{background:radial-gradient(circle at 35% 30%,#f0937d,#b03a2e);color:#fff}
+.piece.sel{transform:scale(1.12);outline:3px solid #ffd94d}
+button{background:#f0c040;border:0;border-radius:10px;padding:10px 18px;font-size:15px;
+ font-weight:700;margin:6px;cursor:pointer;color:#4a3505}
+#bar{display:flex;flex-wrap:wrap;justify-content:center;align-items:center}
+#link{font-size:13px;word-break:break-all;text-align:center;max-width:94vw;color:#cfe3c8}
+.rules{font-size:12px;color:#b9cdb2;max-width:420px;line-height:1.7;margin-top:8px}
+</style></head><body>
+<h1>斗 兽 棋</h1><div id="status">加载中…</div>
+<div id="board"></div>
+<div id="bar"><button id="copy">复制邀请链接</button><button id="blind">盲棋开局</button><button id="reset">重开一局</button></div>
+<div id="link"></div>
+<div class="rules">象8 狮7 虎6 豹5 狼4 狗3 猫2 鼠1，大吃小、同级互吃；鼠能吃象、象不能吃鼠；
+鼠能下河，狮虎能跳河（河里有鼠挡路）；进对方兽穴或吃光对方获胜；陷阱里的棋子谁都能吃。</div>
+<script>
+const ANIM={rat:['🐭','鼠1'],cat:['🐱','猫2'],dog:['🐶','狗3'],wolf:['🐺','狼4'],
+ leopard:['🐆','豹5'],tiger:['🐯','虎6'],lion:['🦁','狮7'],elephant:['🐘','象8']};
+const RANKS={rat:1,cat:2,dog:3,wolf:4,leopard:5,tiger:6,lion:7,elephant:8};
+const isRiver=(c,r)=>(c===1||c===2||c===4||c===5)&&(r>=3&&r<=5);
+const den=(c,r)=>c===3&&(r===0||r===8);
+const trap=(c,r)=>(r===0&&(c===2||c===4))||(r===1&&c===3)||(r===8&&(c===2||c===4))||(r===7&&c===3);
+let room=null,side=null,token=null,state=null,sel=null;
+const $=id=>document.getElementById(id);
+async function api(p,body){const r=await fetch(p,body?{method:'POST',
+ headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+ const d=await r.json();if(!r.ok)throw new Error(d.error||'出错');return d;}
+function canCapture(att,def){if(!def.up)return true;
+ if(trap(def.c,def.r)&&((def.r<=1&&att.side===1)||(def.r>=7&&att.side===0)))return true;
+ if(att.a==='rat'&&def.a==='elephant')return !isRiver(att.c,att.r);
+ if(att.a==='elephant'&&def.a==='rat')return false;
+ return RANKS[att.a]>=RANKS[def.a];}
+function movesFor(board,p){const res=[],at=(c,r)=>board.find(x=>x.c===c&&x.r===r);
+ for(const[dc,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){let c=p.c+dc,r=p.r+dr;
+  if(c<0||c>6||r<0||r>8)continue;
+  if(den(c,r)&&((p.side===0&&r===0)||(p.side===1&&r===8)))continue;
+  if(isRiver(c,r)){
+   if(p.a==='rat'){const t=at(c,r);if(!t||(t.side!==p.side&&canCapture(p,t)))res.push([c,r]);continue;}
+   if(p.a==='lion'||p.a==='tiger'){let jc=c,jr=r,blocked=false;
+    while(isRiver(jc,jr)){const t=at(jc,jr);if(t&&t.a==='rat'&&t.up)blocked=true;jc+=dc;jr+=dr;}
+    if(blocked||jc<0||jc>6||jr<0||jr>8)continue;
+    const t=at(jc,jr);if(!t||(t.side!==p.side&&canCapture(p,t)))res.push([jc,jr]);continue;}
+   continue;}
+  const t=at(c,r);if(!t){res.push([c,r]);continue;}
+  if(t.side!==p.side&&canCapture(p,t))res.push([c,r]);}
+ return res;}
+function render(){const b=$('board');b.innerHTML='';
+ const hints=sel?movesFor(state.board,state.board.find(x=>x.c===sel[0]&&x.r===sel[1])):[];
+ // render from my perspective: my side at bottom
+ const rows=side===0?[8,7,6,5,4,3,2,1,0]:[0,1,2,3,4,5,6,7,8];
+ const cols=side===0?[6,5,4,3,2,1,0]:[0,1,2,3,4,5,6];
+ for(const r of rows)for(const c of cols){
+  const cell=document.createElement('div');cell.className='cell';
+  if(isRiver(c,r)){cell.classList.add('river');cell.textContent='河';}
+  if(trap(c,r)){cell.classList.add('trap');cell.textContent='陷';}
+  if(den(c,r)){cell.classList.add('den');cell.textContent='穴';}
+  if(hints.some(h=>h[0]===c&&h[1]===r))cell.classList.add('hint');
+  if(state.last&&((state.last.from[0]===c&&state.last.from[1]===r)||
+     (state.last.to[0]===c&&state.last.to[1]===r)))cell.classList.add('last');
+  const p=state.board.find(x=>x.c===c&&x.r===r);
+  if(p){const el=document.createElement('div');
+   if(!p.up){el.className='piece down';el.textContent='兽';}
+   else{el.className='piece '+(p.side===0?'blue':'red')+
+     (sel&&sel[0]===c&&sel[1]===r?' sel':'');
+    el.innerHTML=`<span class="e">${ANIM[p.a][0]}</span><span class="n">${ANIM[p.a][1]}</span>`;}
+   cell.appendChild(el);}
+  cell.onclick=()=>tap(c,r);b.appendChild(cell);}
+ const me=side===1?'红方':'蓝方';
+ if(state.winner!==null)$('status').textContent=
+   state.winner===side?'🎉 你赢了！':'😢 你输了，再来一局';
+ else if(!state.players[0]||!state.players[1])
+   $('status').textContent='等对手加入，把邀请链接发给对方';
+ else $('status').textContent=(state.turn===side?'轮到你走':'等对方走')+`（你：${me}）`;
+ $('link').textContent=location.origin+'/?room='+room;}
+async function tap(c,r){if(!state||state.winner!==null||state.turn!==side)return;
+ const p=state.board.find(x=>x.c===c&&x.r===r);
+ if(sel){const from=sel;sel=null;
+  try{state=await api('/api/move',{room,token,from,to:[c,r]});render();return;}
+  catch(e){if(p&&p.side===side)sel=[c,r];render();return;}}
+ if(p&&!p.up){try{state=await api('/api/flip',{room,token,at:[c,r]});render();}catch(e){}return;}
+ if(p&&p.side===side){sel=[c,r];render();}}
+async function poll(){try{state=await api('/api/state?room='+room);render();}catch(e){}}
+(async()=>{const q=new URLSearchParams(location.search);const rid=q.get('room');
+ const saved=JSON.parse(localStorage.getItem('dsq')||'null');
+ try{
+  if(saved&&(!rid||saved.room===rid)){room=saved.room;side=saved.side;token=saved.token;
+   state=await api('/api/state?room='+room);}
+  else if(rid){const d=await api('/api/join',{room:rid});
+   room=d.room;side=d.side;token=d.token;state=d.state;}
+  else{const d=await api('/api/create',{blind:new URLSearchParams(location.search).get('blind')==='1'});
+   room=d.room;side=d.side;token=d.token;state=d.state;
+   history.replaceState(null,'','/?room='+room);}
+  localStorage.setItem('dsq',JSON.stringify({room,side,token}));
+  render();setInterval(poll,1200);
+ }catch(e){$('status').textContent=e.message+'，刷新重试';}})();
+$('copy').onclick=async()=>{const url=location.origin+'/?room='+room;
+ try{await navigator.clipboard.writeText(url);$('copy').textContent='已复制！';}
+ catch{$('link').textContent=url;}
+ setTimeout(()=>$('copy').textContent='复制邀请链接',1500);};
+$('blind').onclick=()=>{localStorage.removeItem('dsq');location.href='/?blind=1';};
+$('reset').onclick=async()=>{sel=null;
+ state=await api('/api/reset',{room,token});render();};
+</script></body></html>
